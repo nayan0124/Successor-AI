@@ -10,8 +10,8 @@ const badge=(text,style='')=>'<span class="badge '+style+'">'+text+'</span>';
 const callout=(icon,text)=>'<div class="info-line">'+ico(icon)+'<div>'+text+'</div></div>';
 const field=k=>esc(E.title(k));
 const sum=nums=>nums.reduce((a,b)=>a+b,0);
-const nav=[['home','Orbit','Simulator'],['lab','ScanSearch','Discover'],['practice','GraduationCap','Training'],['book','BookOpen','Playbook']];
-let project,tasks,rows,notes,simulated=false,screen='home',focus=0,signal=0,quiz=null,demo=-1,timer,toastTimer;
+const nav=[['home','Orbit','Simulate'],['lab','ScanSearch','Discover'],['practice','GraduationCap','Practice'],['book','BookOpen','Playbook']];
+let project,tasks,rows,notes,simulated=false,screen='home',focus=0,signal=0,quiz=null,demo=-1,toastTimer;
 const Custom={name:'Your expert',role:'Imported decisions',initials:'CSV',tasks:[]};
 const orbit=window.memoryOrbit($('stage'));
 function notify(text){
@@ -86,13 +86,13 @@ function stat(icon,label,num,detail,style=''){
 }
 function home(){
   const {total,hits,gaps,baseline}=metrics(),person=project===Custom?'them':project.name.split(' ')[0];
-  let title='What leaves<br>with <em>'+person+'?</em>';
-  let sub='Replay '+rows.length+' past decisions to uncover the knowledge your next teammate will need.';
-  let actions=btn('simulate','Simulate departure '+ico('ArrowUpRight',19),'primary')+btn('demo','<i>'+ico('Play',15)+'</i>Watch demo','demo-btn');
+  let title=project===Custom?'Explore your<br><em>handover.</em>':'What leaves<br>with <em>'+person+'?</em>';
+  let sub=project===Custom?'Replay your decision history to see what a new teammate might miss.':'Try a sample handover. See what a teammate might miss, compare sample cases, and save what matters.';
+  let actions=btn('simulate','Simulate departure '+ico('ArrowUpRight',19),'primary')+btn('demo','<i>'+ico('Play',15)+'</i>Guided demo','demo-btn');
   if(simulated){
     const misses=total-hits;
     title=misses?(misses>99?'At risk<br><em>'+misses+' cases.</em>':misses+(misses===1?' decision':' decisions')+'<br><em>at risk.</em>'):'All decisions<br><em>matched.</em>';
-    sub='With '+person+' away, the model matched '+hits+' of '+total+' held-out decisions using the visible details'+(Object.keys(notes).length?' and your saved rules':'')+'.';
+    sub=(project===Custom?'Using your imported history, the model matched ':'With '+person+' away, the model matched ')+hits+' of '+total+' held-out decisions using the visible details'+(Object.keys(notes).length?' and your saved rules':'')+'.';
     actions=btn('lab','Investigate gaps '+ico('ArrowRight'),'primary')+btn('reset','Replay '+ico('RotateCcw',15),'demo-btn');
   }
   if(demo===2){
@@ -104,7 +104,13 @@ function home(){
     title='Knowledge<br><em>transferred.</em>';
     sub='Previewing the strongest signals on the holdout set. Agreement moves from '+pct(baseline,total)+' to '+pct(hits,total)+'. Check the exceptions with the expert.';
   }
-  $('intro').innerHTML=profileButton()+'<h1 class="appear">'+title+'</h1><p class="appear">'+esc(sub)+'</p><div class="hero-actions appear">'+(demo<0?actions:btn('end-demo','Exit demo '+ico('X',15),'secondary'))+'</div>';
+  $('intro').innerHTML='<div class="scenario-picker"><span class="category">'+(project===Custom?'Your data':'Sample scenario')+'</span>'+profileButton()+'</div><h1 class="appear" tabindex="-1">'+title+'</h1><p class="appear">'+esc(sub)+'</p><div class="hero-actions appear">'+(demo<0?actions:btn('end-demo','Exit demo '+ico('X',15),'secondary'))+'</div>';
+  $('journey').innerHTML=[
+    ['home','Simulate','Replay decisions without the expert'],
+    ['lab','Discover','Compare which details matter'],
+    ['book','Playbook','Save or export reviewed rules'],
+    ['practice','Practice','Try the decisions yourself']
+  ].map(([id,title,detail],i)=>btn('journey','<span class="journey-number" aria-hidden="true">'+(i+1)+'</span><span><strong>'+title+'</strong><small>'+detail+'</small></span>', 'journey-step',id)).join('');
   $('tags').innerHTML=tasks.slice(0,3).map((t,i)=>btn('inspect',ico(taskIcon(i),16)+'<span>'+esc(demo===2&&t.best?E.title(t.best.key):t.name)+'</span><i></i>','tag',i)).join('');
   $('overview').innerHTML=stat('Layers','Past decisions',rows.length,'Across '+tasks.length+' workflows')+
     stat('ScanLine','Decision match',pct(hits,total),hits+' of '+total+' held-out cases','mint')+
@@ -117,7 +123,7 @@ function home(){
   orbit.set(burst);controls();
 }
 function head(eyebrow,title,sub,action=''){
-  return '<div class="page-head"><div class="sides"><span class="eyebrow">'+eyebrow+'</span>'+action+'</div><h1>'+title+'</h1><p>'+sub+'</p></div>';
+  return '<div class="page-head"><div class="sides"><span class="eyebrow">'+eyebrow+'</span>'+action+'</div><h1 tabindex="-1">'+title+'</h1><p>'+sub+'</p></div>';
 }
 function ruleText(rule){
   return rule.path.length?rule.path.map(([k,v])=>E.title(k)+' = '+v).join(' and '):'All cases';
@@ -228,7 +234,7 @@ function importer(){
       if(file.size>2000000)throw Error('Keep the file under 2 MB.');
       const dataset=E.csv(await file.text());
       if(!input.isConnected||!$('sheet').open)return;
-      load(-1,dataset);$('sheet').close();navigate('home');notify('Imported '+dataset.length+' decisions');
+      load(-1,dataset);$('sheet').close();navigate('home');$('intro').querySelector('h1')?.focus({preventScroll:true});notify('Imported '+dataset.length+' decisions');
     }catch(err){if($('error'))$('error').textContent=err.message;input.value=''}
   };
 }
@@ -255,15 +261,23 @@ function report(){
   download('Successor-Handover.txt',data.join('\r\n'),'text/plain;charset=utf-8');
 }
 function demoStep(index){
-  clearTimeout(timer);demo=index;simulated=index>0;
+  const currentFocus=document.activeElement;
+  demo=index;simulated=index>0;
   if(index>3||index<0){
-    demo=-1;simulated=false;$('demo').hidden=true;navigate('home');return;
+    const returnFocus=$('demo').contains(currentFocus)||currentFocus?.dataset.do==='end-demo';
+    demo=-1;simulated=false;$('demo').hidden=true;navigate('home');
+    if(returnFocus)$('intro').querySelector('[data-do="demo"]')?.focus({preventScroll:true});
+    return;
   }
-  const tips=['Meet the expert and explore past decisions.','Remove hidden clues and replay the decisions.','Compare similar cases with different outcomes.','Preview the best clues before saving rules.'];
+  const tips=['Start with a sample scenario. The map labels show the workflows you can explore.',
+    'The expert is away. See how many earlier decisions the model can match with only visible information.',
+    'A missing clue can change the decision. Try Discover after the demo to compare two cases.',
+    'Reviewed clues belong in the Playbook. Practise the handover to see what still needs explaining.'];
   $('demo').hidden=false;
-  $('demo').innerHTML='<div class="sides"><span><span class="category">Guided demo · '+(index+1)+' / 4</span>'+tips[index]+'</span><button class="icon-btn" data-do="end-demo" aria-label="End demo">'+ico('X')+'</button></div><div class="time"></div>';
+  $('demo').innerHTML='<div class="sides"><span><span class="category">Guided demo · '+(index+1)+' / 4</span>'+tips[index]+'</span><button class="icon-btn" data-do="end-demo" aria-label="Exit guided demo">'+ico('X')+'</button></div>'+
+    '<div class="row demo-controls">'+(index>0?btn('demo-back','Back'): '')+btn('demo-next',index===3?'Explore the evidence':'Next step','primary')+'</div>';
   navigate('home');orbit.spin();
-  timer=setTimeout(()=>demoStep(index+1),5500);
+  $('demo').querySelector('[data-do="demo-next"]').focus({preventScroll:true});
 }
 function expand(value){
   document.body.classList.toggle('expanded',value);controls();
@@ -279,7 +293,7 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('button[data-do]');
   if(!b || b.disabled)return;
   const action=b.dataset.do,i=Number(b.dataset.i);
-  if(demo>=0 && !['pause','expand','end-demo'].includes(action))demoStep(-1);
+  if(demo>=0 && !['pause','expand','end-demo','demo-next','demo-back'].includes(action))demoStep(-1);
   if(document.body.classList.contains('expanded') && !['expand','pause'].includes(action))expand(false);
   switch(action){
     case 'nav':navigate(b.dataset.i);break;
@@ -296,6 +310,18 @@ document.addEventListener('click',e=>{
     case 'choose':$('csvFile').click();break;
     case 'template':download('Successor-Sample.csv',E.exportCSV(E.sample(E.profiles[0])),'text/csv;charset=utf-8');break;
     case 'demo':demoStep(0);break;
+    case 'demo-back':demoStep(demo-1);break;
+    case 'demo-next':
+      if(demo===3){demoStep(-1);simulated=true;inspect(Math.max(0,tasks.findIndex(t=>t.best)));$('workspace').querySelector('h1')?.focus({preventScroll:true});}
+      else demoStep(demo+1);
+      break;
+    case 'journey':{
+      const destination=b.dataset.i;
+      if(destination==='home'){if(!simulated){simulated=true;orbit.spin();home();}window.scrollTo({top:0,behavior:'instant'});$('intro').querySelector('h1')?.focus({preventScroll:true});}
+      else if(destination==='lab'){inspect(Math.max(0,tasks.findIndex(t=>t.best)));$('workspace').querySelector('h1')?.focus({preventScroll:true});}
+      else{navigate(destination);$('workspace').querySelector('h1')?.focus({preventScroll:true});}
+      break;
+    }
     case 'end-demo':demoStep(-1);break;
     case 'inspect':inspect(i);break;
     case 'edit':inspect(i,true);break;

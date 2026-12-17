@@ -243,3 +243,37 @@ dialog .option>svg{margin-left:auto}
 }
 @media(prefers-reduced-motion:reduce){*,*::after,*::before{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
+
+/* Keep the first action ahead of the artwork on compact screens. */
+.skip-link{position:fixed;z-index:50;top:12px;left:12px;padding:12px 16px;border-radius:10px;background:var(--lav);color:#181222;transform:translateY(-170%)}
+.skip-link:focus{transform:none}
+.scenario-picker{display:flex;flex-wrap:wrap;align-items:center;gap:9px 12px}
+.scenario-picker .category,.developer-credit{color:var(--dim)}
+.developer-credit{display:block;margin-top:4px}
+#journey{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 18px}
+#journey .journey-step{display:flex;justify-content:flex-start;min-height:69px;border:1px solid var(--line);border-radius:14px;background:#ffffff08;text-align:left;padding:10px 13px}
+#journey .journey-step:hover{background:#b79aff13;border-color:#d7c4ff70}
+.journey-number{display:grid;place-items:center;flex:0 0 29px;height:29px;border-radius:50%;background:#c5afff22;color:var(--lav);font-weight:650}
+.journey-step strong,.journey-step small{display:block;line-height:1.3}
+.journey-step small{color:var(--dim);margin-top:3px;font-size:12px}
+#demo{bottom:max(12px,env(safe-area-inset-bottom));max-height:45dvh;overflow:auto}
+.demo-controls{justify-content:flex-end;margin-top:12px;gap:8px}
+.demo-controls button{min-height:44px}
+@media(max-width:760px){
+ #nav button,#stage .round,.util .icon-btn,.upload{min-height:44px}
+ #stage .round{width:44px}
+ .hero .scenario-picker{order:0;justify-content:center}
+ .hero h1{order:1;margin-bottom:8px}
+ .hero p{order:2}
+ .hero-actions{order:3;margin-bottom:8px}
+ #stage{order:4;margin-top:0;aspect-ratio:1.47}
+ #journey{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ #journey .journey-step{min-height:58px;padding:8px;gap:6px}
+ .journey-number{flex-basis:23px;height:23px}
+}
+@media(max-width:370px){
+ .hero-actions{width:100%;gap:8px}
+ .hero-actions .primary{width:100%}
+ #journey .journey-step{font-size:12px}
+ .journey-step small{font-size:11px}
+}

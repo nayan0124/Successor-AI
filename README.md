@@ -9,8 +9,8 @@
 1. Start with Maya in order operations, Arjun in cloud operations or Sara in customer support. Each role has 144 fictional cases.
 2. Choose **Simulate departure**. The knot scatters as the model replays decisions using only the fields a new teammate can see. Drag to rotate it or use the arrow keys. Pause and expand are available on the map.
 3. In **Discover**, open **Address changes** for Maya. Compare delivery speed with pickup scan. Examine two cases and the rule the decision tree learned. Record a reason or exception and save the clue.
-4. In **Training**, make six decisions without seeing the answers. After each one, compare your choice with the recorded action.
-5. In **Playbook**, review rules and interface suggestions. Download the handover as a text report. The guided demo previews changes without saving rules.
+4. In **Practice**, make six decisions without seeing the answers. After each one, compare your choice with the recorded action.
+5. In **Playbook**, review rules and interface suggestions. Download the handover as a text report. The guided demo has Back and Next controls and does not save rules.
 
 ## Run it locally
 
