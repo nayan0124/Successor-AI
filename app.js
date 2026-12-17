@@ -164,7 +164,7 @@ function playbook(){
   const {total,hits,baseline}=metrics(),count=Object.keys(notes).length;
   $('workspace').innerHTML=head('03 / Handover notes','Your playbook.','Keep the rules you reviewed, along with exceptions and suggestions for improving the screen.',profileButton())+
   '<div class="panel-head"><div class="row">'+badge(count+' of '+tasks.length+' workflows saved','green')+badge('Match · '+pct(baseline,total)+' → '+pct(hits,total))+'</div>'+
-  '<div class="row">'+btn('export',ico('Download',17)+'Export report')+btn('practice','Start training '+ico('ArrowRight'),'primary')+'</div></div>'+
+  '<div class="row">'+btn('export',ico('Download',17)+'Export report')+btn('brief','Draft handover','secondary')+btn('practice','Start training '+ico('ArrowRight'),'primary')+'</div></div>'+
   '<div class="stack">'+tasks.map((t,i)=>{
     const m=selected(t,i);
     return '<div class="panel"><div class="sides"><h2>'+esc(t.name)+'</h2>'+btn('edit',m?'Edit rule '+ico('Pencil',16):'Investigate '+ico('ArrowRight',16),'link',i)+'</div>'+
@@ -181,7 +181,7 @@ function shuffle(a){
   return a;
 }
 function startQuiz(){
-  const pools=tasks.map(t=>shuffle(t.test.slice())),cases=[];
+  const pools=tasks.map(t=>shuffle(t.training.slice())),cases=[];
   while(cases.length<6 && pools.some(p=>p.length)){
     for(const i of shuffle(tasks.map((_,i)=>i))){
       if(pools[i].length)cases.push({i,row:pools[i].pop()});
@@ -194,7 +194,7 @@ function practice(){
   const q=quiz,done=q && q.step===q.cases.length;
   let body='';
   if(!q){
-    body='<div class="panel"><span class="glyph">'+ico('GraduationCap',24)+'</span><h2 class="mt">Take over the next shift</h2><p>Make up to six decisions using the visible fields and your saved clues. After each choice, compare your call with the recorded action.</p><div class="mt mb">'+callout('BookOpen',Object.keys(notes).length+' of '+tasks.length+' workflow rules saved. '+(Object.keys(notes).length?'Your playbook clues will appear automatically.':'Try a baseline round, then save a rule and compare.'))+'</div><div class="row">'+btn('start','Begin round '+ico('ArrowRight'),'primary')+btn('lab','Discover signals','link')+'</div></div>';
+    body='<div class="panel"><span class="glyph">'+ico('GraduationCap',24)+'</span><h2 class="mt">Take over the next shift</h2><p>Make up to six decisions using the visible fields and your saved clues. After each choice, compare your call with the recorded action. Practice uses earlier cases, not the later cases used to check the model.</p><div class="mt mb">'+callout('BookOpen',Object.keys(notes).length+' of '+tasks.length+' workflow rules saved. '+(Object.keys(notes).length?'Your playbook clues will appear automatically.':'Try a baseline round, then save a rule and compare.'))+'</div><div class="row">'+btn('start','Begin round '+ico('ArrowRight'),'primary')+btn('lab','Discover signals','link')+'</div></div>';
   }else if(done){
     body='<div class="panel appear"><span class="eyebrow">Round complete</span><div class="score gradient">'+q.score+' / '+q.cases.length+'</div><h2>Decisions matched</h2><p class="mb">These results compare your choices with recorded actions. A disagreement may point to a missing detail.</p>'+
       q.cases.map(({i,row},j)=>'<div class="rule-line">'+ico(q.answers[j]===row.action?'CircleCheck':'CircleAlert')+'<span>'+esc(tasks[i].name)+'</span><small>'+esc(q.answers[j])+(q.answers[j]===row.action?' ✓':' → '+esc(row.action))+'</small></div>').join('')+'<div class="row mt">'+btn('start','New round '+ico('RotateCcw',16),'primary')+btn('lab','Review signals','secondary')+'</div></div>';
@@ -223,25 +223,86 @@ function help(){
   '<h3>What the numbers mean</h3><p>An open gap is an unsaved workflow with a candidate that improves cross-validation. Mismatches are prompts for review. Agreement does not prove correctness or predict employee performance. The 3D knot illustrates how much context is missing.</p><div class="mt">'+btn('close','Got it','primary')+'</div>');
 }
 function importer(){
-  modal('Import decisions','<p>Use a UTF-8 CSV with one decision per row, oldest first. Remove personal data and any fields recorded after the decision.</p><div class="mini mt mb"><div class="stack sm"><strong>Required columns</strong><p><code>task</code> · workflow name<br><code>action</code> · recorded choice<br><code>check_name</code> · a possible missing clue</p><strong>Optional columns</strong><p><code>shown_name</code> · a detail already visible</p></div></div>'+
-    '<p>Rename “name” for each field. Use 12 or more rows per task, 2–8 actions and up to 12 values per clue. Maximum 5,000 rows, 16 columns and 2 MB.</p>'+
-    '<div class="row mt mb">'+btn('choose',ico('FileUp')+'Choose CSV','primary')+btn('template',ico('Download',15)+'Sample CSV','link')+'</div><input type="file" id="csvFile" hidden accept=".csv,text/csv"><p role="alert" id="error" class="orange"></p>'+
-    callout('LockKeyhole','Files stay in memory in this tab. Loading another dataset or refreshing clears imported notes.') );
+  modal('Import a file','<p>Choose a UTF-8 CSV export from Excel, Sheets, or your CRM. You can check a lead list or use a decision log to simulate a handover.</p>'+
+    '<p class="mt">Before opening a file, remove names, emails, phone numbers, IDs and sensitive notes. Use only records you are allowed to process.</p>'+
+    '<div class="row mt mb">'+btn('choose',ico('FileUp')+'Choose CSV','primary')+btn('template',ico('Download',15)+'Sample CSV','link')+'</div>'+
+    '<input type="file" id="csvFile" hidden accept=".csv,.tsv,text/csv,text/tab-separated-values"><p role="alert" id="error" class="orange"></p>'+
+    callout('LockKeyhole','No upload or account needed. Imported records stay in this tab. Max: 5,000 rows, 16 columns, 2 MB.'));
   $('csvFile').onchange=async e=>{
     const input=e.target,file=input.files[0];
     if(!file)return;
     try{
       if(file.size>2000000)throw Error('Keep the file under 2 MB.');
-      const dataset=E.csv(await file.text());
+      const table=E.importTable(await file.text());
       if(!input.isConnected||!$('sheet').open)return;
-      load(-1,dataset);$('sheet').close();navigate('home');$('intro').querySelector('h1')?.focus({preventScroll:true});notify('Imported '+dataset.length+' decisions');
-    }catch(err){if($('error'))$('error').textContent=err.message;input.value=''}
+      reviewImport(table);
+    }catch(err){if(input.isConnected&&$('sheet').open)$('error').textContent=err.message;input.value='';}
+  };
+}
+function reviewImport(table){
+  const scores=E.quality(table),defaults=E.mappingDefaults(table.headers);
+  const choices=[['','Skip column'],['task','Workflow'],['action','Recorded decision'],['shown','Already visible'],['check','Extra detail to compare']];
+  const canStart=defaults.includes('action')&&defaults.includes('check');
+  const counts=[['Rows',scores.total],['Rows with blanks',scores.incomplete],['Repeated rows',scores.repeated]];
+  const stats='<div class="import-stats mt mb">'+counts.map(([name,n])=>'<div class="mini"><strong>'+n+'</strong><small>'+name+'</small></div>').join('')+'</div>';
+  const breakdown='<details><summary>See missing cells by column</summary>'+scores.columns.map(c=>'<div class="mini-row"><span>'+esc(c.name)+'</span><strong>'+c.missing+' missing</strong></div>').join('')+'</details>';
+  const openSimulator='<div class="mt"><button class="primary" type="button" id="runImport">Open in simulator</button></div><p role="alert" id="mappingError" class="orange"></p>';
+  const mapping='<details id="importMapping"><summary>'+(canStart?'Review or change columns':'Use a decision log')+'</summary>'+
+    '<p class="mb">Choose one recorded decision and at least one extra detail. Use only information known before the decision. Leave Workflow blank to treat the file as one workflow.</p>'+
+    '<div class="import-fields">'+table.headers.map((name,i)=>'<label><span>'+esc(name)+'</span><select data-map="'+i+'">'+choices.map(([key,label])=>'<option value="'+key+'" '+(key===defaults[i]?'selected':'')+'>'+label+'</option>').join('')+'</select></label>').join('')+'</div>'+
+    '<p class="mt tiny">Keep decisions oldest first. Each workflow needs at least 12 cases and 2–8 different decisions. Missing context fields are marked Unknown.</p>'+
+    (canStart?'':openSimulator)+'</details>';
+  modal('Review your file','<p>Here’s your file check. Repeated rows are identical records, not proof that two leads are the same. Nothing was removed.</p>'+stats+breakdown+
+    '<div class="row mt"><button class="secondary" type="button" id="qualityReport">'+ico('Download',16)+'Download file check</button>'+btn('import','Choose another file','link')+'</div>'+
+    '<hr class="divider"><p>'+(canStart?'We found a recorded decision and an extra detail. Use these columns to open the simulator, or review them below.':'A plain lead list can be checked without decisions. To learn a handover, use a file that records what someone actually decided.')+'</p>'+
+    (canStart?openSimulator:'')+mapping);
+  $('dialogTitle').tabIndex=-1;
+  $('dialogTitle').focus();
+  $('qualityReport').onclick=()=>{
+    const report=['SUCCESSOR AI / FILE CHECK','Developer: Nayan Nemade','','Rows: '+scores.total,'Rows with blanks: '+scores.incomplete,'Exact repeat rows after the first occurrence: '+scores.repeated,'','Missing cells by column',...scores.columns.map(c=>c.name+': '+c.missing),'','No records were deleted. This report contains counts, not lead values, predictions or scores.'];
+    download('Successor-File-Check.txt',report.join('\r\n'),'text/plain;charset=utf-8');
+  };
+  $('runImport').onclick=()=>{
+    try{
+      const roles=[...$('sheet').querySelectorAll('[data-map]')].map(select=>select.value);
+      const dataset=E.mapDecisions(table,roles);
+      load(-1,dataset);
+      $('sheet').close();
+      navigate('home');
+      $('intro').querySelector('h1')?.focus({preventScroll:true});
+      notify('Imported '+dataset.length+' decisions');
+    }catch(err){$('mappingError').textContent=err.message+' You can still download the file check.';}
   };
 }
 function download(name,text,type){
   const url=URL.createObjectURL(new Blob([text],{type}));
   const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),4000);
+}
+function draftBrief(){
+  const findings=tasks.map(E.evidence);
+  const n=findings.filter(r=>r.status==='candidate').length;
+  modal('Draft handover brief','<p>'+n+' of '+findings.length+' workflows have a clue worth reviewing. This draft does not save any rules or take action.</p>'+
+    '<div class="stack sm mt">'+findings.map(r=>'<div class="mini"><h3>'+esc(r.name)+'</h3><p class="tiny">'+(r.status==='candidate'?'Candidate to review':'Human review needed')+'</p>'+
+    '<p>Later cases: '+r.base+' / '+r.samples+' matched without the clue'+(r.key?' · '+r.measured+' / '+r.samples+' with '+field(r.key):'')+'.</p>'+
+    (r.status==='candidate'?'<p>'+r.exceptions+' later decisions still differed. '+esc(r.reason)+'</p>':'<p>'+esc(r.reason)+'</p>')+'</div>').join('')+'</div>'+
+    '<p class="tiny mt">The model chooses one clue using earlier cases, then checks it on the later quarter. Agreement is not proof of correctness or cause.'+
+    (project===Custom?' Repeated or correlated records can overstate agreement.':' These are fictional practice records.')+'</p>'+
+    '<div class="row mt"><button class="primary" type="button" id="downloadBrief">'+ico('Download',16)+'Download draft</button></div>');
+  $('downloadBrief').onclick=()=>{
+    const output=['SUCCESSOR AI / DRAFT HANDOVER','Developer: Nayan Nemade',project===Custom?'Imported decision history':'Fictional demonstration data','Review with the expert before acting.',''];
+    findings.forEach(r=>{
+      output.push(r.name,r.status==='candidate'?'Candidate to review':'Human review needed','Later cases: '+r.base+' of '+r.samples+' matched without the clue.');
+      if(r.key)output.push(E.title(r.key)+': '+r.measured+' of '+r.samples+' later cases matched.');
+      if(r.status==='candidate'){
+        output.push(r.exceptions+' later decisions still differed.');
+        r.rules.forEach(rule=>output.push('Check: '+ruleText(rule)+' → '+rule.action+' ('+rule.hits+'/'+rule.n+' earlier matches)'));
+      }
+      output.push(r.reason,'');
+    });
+    output.push('One clue is selected from earlier cases before measuring the later quarter. Agreement does not establish correctness or causality. Repeated cases can overstate agreement.');
+    download('Successor-Draft-Handover.txt',output.join('\r\n'),'text/plain;charset=utf-8');
+  };
 }
 function report(){
   const {baseline,total,hits}=metrics();
@@ -332,6 +393,7 @@ document.addEventListener('click',e=>{
     case 'remove':modal('Remove this rule?','<p class="mb">This clears the saved clue and note for '+esc(tasks[i].name)+'. The original cases stay available.</p><div class="row">'+btn('confirm-remove','Remove rule','primary',i)+btn('close','Cancel')+'</div>');break;
     case 'confirm-remove':delete notes[i];persist();quiz=null;$('sheet').close();playbook();break;
     case 'export':report();break;
+    case 'brief':draftBrief();break;
     case 'practice':navigate('practice');break;
     case 'start':startQuiz();break;
     case 'stop-quiz':quiz=null;practice();break;
@@ -352,6 +414,7 @@ document.addEventListener('keydown',e=>{
     else if(demo>=0)demoStep(-1);
   }
 });
+$('sheet').addEventListener('close',()=>{if(!$('sheet').open)$('sheet').replaceChildren();});
 $('sheet').addEventListener('click',e=>{
   if(e.target===$('sheet')){
     const box=$('sheet').getBoundingClientRect();

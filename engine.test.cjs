@@ -61,3 +61,59 @@ test('ignore ID-like candidates, allow input at maximum size',()=>{
   assert.equal(t.best.key,'check_proof');
   assert.equal(t.best.hits,1250);
 });
+
+test('lead file check counts blanks and repeat rows without assuming a decision label',()=>{
+  const table=E.importTable('\ufeffCompany;Lead Status;Source\r\nNorth;New;Web\r\nEast;;Referral\r\nNorth;New;Web\r\nWest;Open\r\n');
+  assert.deepEqual(E.mappingDefaults(table.headers),['','','']);
+  assert.deepEqual(E.quality(table),{total:4,incomplete:2,repeated:1,columns:[
+    {name:'Company',missing:0},{name:'Lead Status',missing:1},{name:'Source',missing:1}]});
+  assert.throws(()=>E.mapDecisions(table,['','','']),/Recorded decision/);
+});
+test('mapping handles CRM labels, optional workflow and missing context',()=>{
+  const table=E.importTable('Disposition\tStage now\tSource type\tLead ID\nCall\tNew\tWeb\tID-A\nEmail\tNew\t\tID-B');
+  const result=E.mapDecisions(table,['action','shown','check','']);
+  assert.deepEqual(result,[
+    {task:'Imported workflow',action:'Call',shown_stage_now:'New',check_source_type:'Web'},
+    {task:'Imported workflow',action:'Email',shown_stage_now:'New',check_source_type:'Unknown'}
+  ]);
+});
+test('mapped canonical data preserves baseline and held-out evaluation',()=>{
+  const source=E.sample(E.profiles[0]),table=E.importTable(E.exportCSV(source));
+  const result=E.analyze(E.mapDecisions(table,E.mappingDefaults(table.headers)));
+  assert.deepEqual(result.map(t=>t.best.hits),[12,11,10]);
+  assert.deepEqual(result.map(t=>t.base.hits),[6,7,6]);
+});
+test('clear errors for invalid imports and unrecorded decisions',()=>{
+  for(const [csv,error] of [
+    ['a,A\ny,z',/different name/],['a,b\n"a,z',/Unclosed/],['a,b\na,b,c',/more cells/],
+    ['a,b',/at least one/],['a,b\n'+Array(5001).fill('a,b').join('\n'),/5,000/],
+    ['a,b\n'+('x'.repeat(2049))+',1',/2,048/]
+  ]) assert.throws(()=>E.importTable(csv),error);
+  assert.throws(()=>E.mapDecisions(E.importTable('Action,Detail\n,Web'),['action','check']),/recorded decision is missing/);
+  assert.throws(()=>E.mapDecisions(E.importTable('Action,Detail\nCall,Web'),['action','action']),/exactly one/);
+});
+test('arbitrary CSV headers remain plain labels with distinct safe model keys',()=>{
+  const table=E.importTable('action,__proto__,Stage now,Stage_now\nEmail,Web,New,Hot');
+  const [row]=E.mapDecisions(table,['action','check','check','check']);
+  assert.equal(Object.getPrototypeOf(row),Object.prototype);
+  assert.equal(Object.keys(row).length,5);
+  assert.equal(row.check_proto,'Web');
+  assert.notEqual(Object.keys(row)[3],Object.keys(row)[4]);
+});
+
+test('automated evidence draft reports later agreement and keeps exceptions visible',()=>{
+  const results=E.analyze(E.sample(E.profiles[0])).map(E.evidence);
+  assert.deepEqual(results.map(r=>r.status),['candidate','candidate','candidate']);
+  assert.deepEqual(results.map(r=>r.exceptions),[0,1,2]);
+  assert.equal(results[0].samples,12);
+  assert.ok(results[0].rules.length>0);
+});
+test('the draft abstains when the learned clue fails later or history is too small',()=>{
+  const rows=E.sample(E.profiles[0]).slice(0,48);
+  rows.slice(36).forEach(r=>r.action='Other action');
+  const [candidate]=E.analyze(rows);
+  assert.ok(candidate.best);
+  assert.equal(E.evidence(candidate).status,'review');
+  assert.equal(E.evidence(candidate).rules.length,0);
+  assert.match(E.evidence(E.analyze(rows.slice(0,12))[0]).reason,/Too few/);
+});

@@ -20,7 +20,10 @@ Run the tests with Node.js 20 or newer using `node --test engine.test.cjs`.
 
 ## Use your own cases
 
-Open **Import CSV**. Keep the oldest decisions first within each task. Use a UTF-8 comma-separated file. The example has the following structure.
+Open **Import CSV → Choose CSV → Review your file**. Use UTF-8 exports from Excel, Sheets, or a CRM. Comma, semicolon and tab delimiters are supported when the first row provides the column names. Native Excel files, PDFs, and online CRM connections are not supported.
+
+- **Lead list:** see missing cells by column and exact repeat rows. Download a plain-text file check. This does not deduplicate contacts, predict lead quality or change records.
+- **Decision history:** open **Use a decision log** and confirm the column roles. Select one Recorded decision, at least one Extra detail to compare, and optionally a Workflow and Already visible details. Put older cases first within each workflow. Sample-format headers are automatically suggested, never submitted without confirmation.
 
 | Column | Meaning | Example |
 | --- | --- | --- |
@@ -29,15 +32,15 @@ Open **Import CSV**. Keep the oldest decisions first within each task. Use a UTF
 | `shown_order_status` | A detail already visible | Packed |
 | `check_pickup_scan` | A possible missing detail | Scanned |
 
-Include `task`, `action`, and at least one `check_` field. Add `shown_` fields if useful. Use lowercase letters, digits and underscores for the field names. Include 12 or more rows per task and 2–8 distinct actions per task. Use short categorical values, up to 12 distinct values per candidate. Limits are 15 tasks, 5,000 rows, 16 columns, 80 characters per cell and 2 MB. Fill missing cells with a meaningful category such as `Unknown`.
+Decision analysis requires at least 12 rows and 2–8 distinct decisions per workflow. Use short categorical values (80 characters per mapped cell; up to 12 distinct values per clue). Missing context values are treated as Unknown. File limits: 5,000 rows, 16 columns, 2 MB, and 2,048 characters per cell in the file check.
 
-Use authorised, de-identified records. Exclude personal identifiers, outcome fields and data collected after the decision. The app runs entirely in the browser and makes no API requests. Imported cases and notes are held in tab memory only. Export before switching datasets or refreshing. Fictional playbooks use local storage when available.
+Use authorised, de-identified records. Don't include contact details or confidential notes. Exclude personal identifiers, outcome fields and data collected after the decision. The app runs entirely in the browser and makes no API requests. Imported cases and notes are held in tab memory only. Export before switching datasets or refreshing. Fictional playbooks use local storage when available.
 
 ## How the model works
 
 For each workflow the engine sets the last quarter of cases aside, rounding the training count down. It fits a categorical decision tree using visible fields, then compares the baseline with one additional clue at a time. Information gain selects each split. Depth is limited to four and each branch needs at least two examples. An unseen value falls back to the majority action at the current node.
 
-Three contiguous validation folds **inside the training portion** rank clues. The last quarter supplies the reported agreement counts. The interactive 3D knot illustrates disagreement. Each particle is decorative. Training rounds sample the holdout and can repeat cases between rounds.
+Three contiguous validation folds **inside the training portion** rank clues. The last quarter supplies the reported agreement counts. The interactive 3D knot illustrates disagreement. Each particle is decorative. Practice uses earlier cases and can repeat cases between rounds. The later cases measure model agreement, not how well a person can do the job.
 
 | Fictional order workflow | Visible fields only | Best extra clue | With clue |
 | --- | --- | --- | --- |
@@ -46,6 +49,10 @@ Three contiguous validation folds **inside the training portion** rank clues. Th
 | Delivery delays | 6 / 12 | Last update | 10 / 12 |
 
 These are demonstration results on deliberately constructed data. A mismatch may signal inconsistent decisions, missing context or model limitations. A high match rate does not establish causality or real-world accuracy. Repeated manual selection using holdout scores can bias an estimate. Verify suggestions with the expert on fresh cases before changing a workflow. Do not use this tool to rate employees.
+
+## Handover automation
+
+In **Playbook**, choose **Draft handover**. A local supervised decision tree picks a candidate clue from earlier cases, compares the baseline to that clue on the later quarter, and drafts a brief. It suggests a candidate for human review only with at least 24 earlier cases, 10 later cases and two additional matching decisions on the later set. These are practical guardrails, not statistical proof. The brief includes match counts, how many cases still disagreed, and up to three example rules. It doesn't save rules automatically, contact anyone, or use a hosted model.
 
 ## Project structure
 

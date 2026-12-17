@@ -105,7 +105,7 @@
     }
     return results;
   }
-  function csv(text) {
+  function readGrid(text, delimiter) {
     if(text.length > 2000000) throw Error('Keep the CSV under 2 MB.');
     text = text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
     const grid = [];
@@ -116,7 +116,7 @@
         if (c==='"' && text[i+1]==='"') {field+='"';i++;}
         else if (c==='"') {quoted=false;closed=true;}
         else field+=c;
-      } else if(c===',' || c==='\n') {
+      } else if(c===delimiter || c==='\n') {
         row.push(field.trim());
         if(row.length>16) throw Error('Limit the CSV to 16 columns.');
         field='';closed=false;
@@ -130,6 +130,10 @@
       else field+=c;
     }
     if (quoted) throw Error('Unclosed quotation mark in the CSV.');
+    return grid;
+  }
+  function csv(text) {
+    const grid=readGrid(text,',');
     const keys = (grid.shift() || []).map(k=>k.toLowerCase());
     if(keys.length!==unique(keys).length) throw Error('Column names must be unique.');
     if(keys.some(k=>!/^(task|action|(?:shown_|check_)[a-z0-9][a-z0-9_]{0,39})$/.test(k)))
@@ -138,6 +142,106 @@
       if(r.length!==keys.length || r.some(v=>!v || v.length>80 || /[\n\x00-\x1f]/.test(v)))
         throw Error('Check row '+(i+2)+'. Fill every field with 1–80 characters on one line.');
       return Object.fromEntries(keys.map((k,j)=>[k,r[j]]));
+    });
+  }
+  function evidence(task) {
+    const samples=task.test.length,base=task.base.hits,clue=task.best;
+    const measured=clue ? clue.hits : null;
+    const result={name:task.name,samples,base,measured,key:clue?.key||null,rules:[],exceptions:null};
+    if(task.training.length<24 || samples<10)
+      return {...result,status:'review',reason:'Too few cases for an automated suggestion. Collect more decisions before changing the workflow.'};
+    if(!clue)
+      return {...result,status:'review',reason:'No extra detail improved the earlier-case checks. Ask the expert for examples that differ.'};
+    if(measured-base<2)
+      return {...result,status:'review',reason:'The leading clue did not add at least two matches on later cases. Review it with the expert before using it.'};
+    return {...result,status:'candidate',reason:'Compare this clue with the expert before adding it to the handover.',
+      exceptions:samples-measured,rules:clue.rules.filter(r=>r.path.some(([key])=>key===clue.key))
+        .sort((a,b)=>b.n-a.n).slice(0,3)};
+  }
+  function delimiterOf(text) {
+    const counts = new Map([',',';', '\t'].map(mark=>[mark,0]));
+    let quoted = false;
+    for(let i=0;i<text.length;i++){
+      const c=text[i];
+      if(c==='"'){
+        if(quoted && text[i+1]==='"') i++;
+        else quoted=!quoted;
+      }else if(!quoted){
+        if(c==='\r'||c==='\n') {
+          if([...counts.values()].some(Boolean) || text.slice(0,i).trim()) break;
+        } else if(counts.has(c)) counts.set(c,counts.get(c)+1);
+      }
+    }
+    return [...counts].sort((a,b)=>b[1]-a[1])[0][0];
+  }
+  function importTable(text) {
+    if(typeof text!=='string'||text.includes('\x00')||text.includes('\uFFFD'))
+      throw Error('Save the file as UTF-8 CSV and try again.');
+    const delimiter=delimiterOf(text.replace(/^\uFEFF/,''));
+    const grid=readGrid(text,delimiter);
+    const headers=grid.shift()||[];
+    if(!headers.length||!grid.length) throw Error('Include a header row and at least one data row.');
+    if(headers.some(h=>!h||h.length>100||/[\x00-\x1f]/.test(h)))
+      throw Error('Give each column a nonempty name of 100 characters or fewer.');
+    if(unique(headers.map(h=>h.toLowerCase())).length!==headers.length)
+      throw Error('Give each column a different name, then save the CSV again.');
+    const rows=grid.map((r,i)=>{
+      if(r.length>headers.length) throw Error('Data row '+(i+1)+' has more cells than the header. Check the separators.');
+      if(r.some(v=>v.length>2048)) throw Error('Keep each cell under 2,048 characters. Check data row '+(i+1)+'.');
+      return Array.from({length:headers.length},(_,j)=>r[j]||'');
+    });
+    return {headers,rows};
+  }
+  function quality(table) {
+    const columns=table.headers.map(name=>({name,missing:0}));
+    let incomplete=0,repeated=0;
+    const seen=new Set();
+    for(const r of table.rows){
+      if(r.some(v=>!v)) incomplete++;
+      r.forEach((v,i)=>{if(!v)columns[i].missing++;});
+      const key=JSON.stringify(r);
+      if(seen.has(key)) repeated++;
+      seen.add(key);
+    }
+    return {total:table.rows.length,incomplete,repeated,columns};
+  }
+  function mappingDefaults(headers) {
+    return headers.map(name=>{
+      const key=name.toLowerCase().trim().replace(/[ -]+/g,'_');
+      if(key==='task'||key==='workflow') return 'task';
+      if(['action','recorded_action','recorded_decision'].includes(key)) return 'action';
+      if(key.startsWith('shown_')) return 'shown';
+      if(key.startsWith('check_')) return 'check';
+      return '';
+    }).map((role,i,roles)=>['task','action'].includes(role)&&roles.indexOf(role)!==i?'':role);
+  }
+  function mapDecisions(table,roles) {
+    if(roles.length!==table.headers.length||roles.some(r=>!['','task','action','shown','check'].includes(r)))
+      throw Error('Review the selected columns.');
+    const action=roles.indexOf('action'), task=roles.indexOf('task');
+    if(action<0||roles.lastIndexOf('action')!==action) throw Error('Choose exactly one Recorded decision column.');
+    if(task>=0&&roles.lastIndexOf('task')!==task) throw Error('Choose at most one Workflow column.');
+    if(!roles.includes('check')) throw Error('Choose at least one Extra detail to compare.');
+    const used=new Set();
+    const features=roles.flatMap((role,i)=>{
+      if(role!=='shown'&&role!=='check') return [];
+      const name=table.headers[i].toLowerCase().replace(/^(shown|check)_/,'');
+      const clean=name.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,32)||'column';
+      const base=role+'_'+clean;
+      const key=used.has(base)?base+'_'+(i+1):base;
+      let safe=key;
+      while(used.has(safe))safe+='_';
+      used.add(safe);
+      return [{i,key}];
+    });
+    return table.rows.map((row,i)=>{
+      if(!row[action]) throw Error('A recorded decision is missing in data row '+(i+1)+'. Fix it or use the file check instead.');
+      if(task>=0&&!row[task]) throw Error('A workflow is missing in data row '+(i+1)+'. Fill it in or use one workflow.');
+      const record={task:task<0?'Imported workflow':row[task],action:row[action]};
+      features.forEach(({i:j,key})=>{record[key]=row[j]||'Unknown';});
+      if(Object.values(record).some(v=>v.length>80||/[\x00-\x1f]/.test(v)))
+        throw Error('Use short, single-line categories (80 characters max). Check data row '+(i+1)+'.');
+      return record;
     });
   }
   const profiles = [
@@ -181,7 +285,7 @@
     const quote = s=>'"'+s.replaceAll('"','""')+'"';
     return [headers.join(','),...rows.map(r=>headers.map(k=>quote(r[k])).join(','))].join('\r\n');
   }
-  const api = {train,predict,rules,analyze,compareCases,csv,profiles,sample,title,exportCSV};
+  const api = {train,predict,rules,analyze,compareCases,evidence,csv,importTable,quality,mappingDefaults,mapDecisions,profiles,sample,title,exportCSV};
   if (typeof module!=='undefined' && module.exports) module.exports=api;
   else root.Successor=api;
 })(typeof window==='undefined'?globalThis:window);
